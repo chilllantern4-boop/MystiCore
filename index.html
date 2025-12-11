@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>MystiCore</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <style>
+        body {
+            background: #111;
+            color: #0f0;
+            font-family: monospace;
+            padding: 10px;
+            margin: 0;
+        }
+
+        #output {
+            white-space: pre-wrap;
+            border: 1px solid #0f0;
+            padding: 10px;
+            height: 70vh;
+            overflow-y: scroll;
+            margin-bottom: 10px;
+            width: auto;
+            box-sizing: border-box;
+        }
+
+        input {
+            width: 100%;
+            padding: 10px;
+            font-size: 18px;
+            background: #000;
+            color: #0f0;
+            border: 1px solid #0f0;
+            font-family: monospace;
+            box-sizing: border-box;
+        }
+    </style>
+</head>
+
+<body>
+
+<div id="output"></div>
+<input id="inputBox" placeholder=">">
+
+<script>
+// ---------------------- BASIC FUNCTIONS ----------------------
+
+function type_animation(text) {
+    append(text);
+}
+
+function append(text) {
+    const out = document.getElementById("output");
+    const clean = String(text).replace(/\n+$/, '');
+    out.textContent += clean + "\n\n";
+    out.scrollTop = out.scrollHeight;
+}
+
+const numMyst = {
+    "a": "1", "b": "3", "c": "2", "d": "8", "e": "1-0",
+    "f": "7", "g": "6", "h": "5", "i": "1-1", "j": "4",
+    "k": "1-6", "l": "1-2", "m": "1-3", "n": "1-5", "o": "1-4",
+    "p": "1-8", "q": "2-0", "r": "2-6", "s": "1-9", "t": "2-1",
+    "u": "2-2", "v": "2-3", "w": "2-5", "x": "9", "y": "1-7",
+    "z": "2-4", " ": "/"
+};
+
+function translate_to_nummyst(text) {
+    let result = [];
+    for (let char of text.toLowerCase()) {
+        if (!isNaN(char) && char !== " ") {
+            result.push("(" + char + ")");
+        } else if (numMyst[char]) {
+            result.push(numMyst[char]);
+        } else {
+            result.push(char);
+        }
+    }
+    return result.join(" ");
+}
+
+const jokes = [
+    "Why don't skeletons fight each other? They don't have the guts.",
+    "I told my wife she was drawing her eyebrows too high. She looked surprised.",
+    "Why don't programmers like nature? It has too many bugs.",
+    "I used to play piano by ear, but now I use my hands.",
+    "I told my computer I needed a break, and now it won’t stop sending me Kit-Kats!"
+];
+
+let name = "";
+
+// ---------------------- NAME SETUP ----------------------
+
+function askName() {
+    name = prompt("What's the name you'd wish to be called as?");
+    if (!name) {
+        type_animation("Welcome my friend\n");
+    } else {
+        type_animation("Welcome " + name + "\n");
+    }
+}
+
+askName();
+
+// ---------------------- DUNGEON SYSTEM ----------------------
+
+let inDungeon = false;
+let dungeonState = null;
+
+function createDungeon(rows = 5, cols = 5) {
+    const map = [];
+
+    for (let r = 0; r < rows; r++) {
+        map[r] = [];
+        for (let c = 0; c < cols; c++) {
+            map[r][c] = { type: "empty" };
+        }
+    }
+
+    const places = [];
+    while (places.length < 6) {
+        const pr = Math.floor(Math.random() * rows);
+        const pc = Math.floor(Math.random() * cols);
+        const key = pr + "," + pc;
+
+        if ((pr === 0 && pc === 0) || places.includes(key)) continue;
+        places.push(key);
+    }
+
+    for (let i = 0; i < places.length; i++) {
+        const [r, c] = places[i].split(",").map(Number);
+        if (i < 4) {
+            map[r][c] = { type: "enemy", hp: 6 + Math.floor(Math.random() * 5) };
+        } else {
+            map[r][c] = { type: "treasure", gold: 5 + Math.floor(Math.random() * 10) };
+        }
+    }
+
+    let exitPlaced = false;
+    while (!exitPlaced) {
+        const r = Math.floor(Math.random() * rows);
+        const c = Math.floor(Math.random() * cols);
+
+        if (r === 0 && c === 0) continue;
+        if (map[r][c].type === "empty") {
+            map[r][c] = { type: "exit" };
+            exitPlaced = true;
+        }
+    }
+
+    return {
+        rows,
+        cols,
+        map,
+        player: { r: 0, c: 0, hp: 20, attack: 4, gold: 0 },
+        visited: new Set(["0,0"])
+    };
+}
+
+function renderRoom(state) {
+    const { player, map } = state;
+    const tile = map[player.r][player.c];
+
+    let desc = `You are at (${player.r},${player.c}). `;
+
+    if (tile.type === "empty") desc += "The corridor is quiet.";
+    else if (tile.type === "enemy") desc += `An enemy is here! (HP: ${tile.hp})`;
+    else if (tile.type === "treasure") desc += `You see a treasure chest containing ${tile.gold} gold.`;
+    else if (tile.type === "exit") desc += "You see a bright staircase leading up — that's the exit!";
+
+    return desc;
+}
+
+function startDungeon() {
+    inDungeon = true;
+    dungeonState = createDungeon();
+    type_animation("Entering the dungeon... Type commands to play.");
+    type_animation("Available commands while in dungeon: north/n, south/s, east/e, west/w, look, attack, take, status, exit");
+    type_animation(renderRoom(dungeonState));
+}
+
+function endDungeon(msg) {
+    type_animation(msg || "You leave the dungeon.");
+    inDungeon = false;
+    dungeonState = null;
+}
+
+function dungeonHandle(cmd) {
+    const s = dungeonState;
+    if (!s) {
+        endDungeon("Dungeon state missing. Exiting dungeon.");
+        return;
+    }
+
+    const p = s.player;
+    const rows = s.rows, cols = s.cols;
+
+    function markVisited(r, c) { s.visited.add(r + "," + c); }
+
+    if (cmd === "/exit" || cmd === "exit" || cmd === "leave") {
+        endDungeon("You left the dungeon.");
+        return;
+    }
+
+    if (["north", "n", "south", "s", "east", "e", "west", "w"].includes(cmd)) {
+        let nr = p.r;
+        let nc = p.c;
+
+        if (cmd === "north" || cmd === "n") nr--;
+        if (cmd === "south" || cmd === "s") nr++;
+        if (cmd === "east"  || cmd === "e") nc++;
+        if (cmd === "west"  || cmd === "w") nc--;
+
+        if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) {
+            type_animation("You can't go that way.");
+            return;
+        }
+
+        p.r = nr;
+        p.c = nc;
+
+        markVisited(nr, nc);
+
+        const tile = s.map[nr][nc];
+
+        if (tile.type === "enemy") {
+            type_animation("You move and encounter an enemy! Prepare to fight or run.");
+            type_animation(renderRoom(s));
+            return;
+        } else if (tile.type === "treasure") {
+            type_animation("You move and discover something.");
+            type_animation(renderRoom(s));
+            return;
+        } else if (tile.type === "exit") {
+            type_animation("You found the exit! Type 'take' to leave via the stairs or 'look' to inspect.");
+            type_animation(renderRoom(s));
+            return;
+        } else {
+            type_animation("You move to a new location.");
+            type_animation(renderRoom(s));
+            return;
+        }
+    }
+
+    if (cmd === "look") {
+        type_animation(renderRoom(s));
+        return;
+    }
+
+    if (cmd === "status") {
+        type_animation(`HP: ${p.hp}, Attack: ${p.attack}, Gold: ${p.gold}`);
+        return;
+    }
+
+    if (cmd === "take") {
+        const tile = s.map[p.r][p.c];
+
+        if (tile.type === "treasure") {
+            p.gold += tile.gold;
+            type_animation(`You open the chest and take ${tile.gold} gold. You now have ${p.gold} gold.`);
+            s.map[p.r][p.c] = { type: "empty" };
+            return;
+        } else if (tile.type === "exit") {
+            endDungeon(`You take the stairs and escape the dungeon with ${p.gold} gold. Congratulations!`);
+            return;
+        } else {
+            type_animation("There's nothing to take here.");
+            return;
+        }
+    }
+
+    if (cmd === "attack" || cmd === "hit") {
+        const tile = s.map[p.r][p.c];
+
+        if (tile.type !== "enemy") {
+            type_animation("There's nothing to attack here.");
+            return;
+        }
+
+        const damage = p.attack + Math.floor(Math.random() * 3);
+        tile.hp -= damage;
+
+        type_animation(`You attack the enemy for ${damage} damage. Enemy HP is now ${Math.max(0, tile.hp)}.`);
+
+        if (tile.hp <= 0) {
+            type_animation("Enemy defeated!");
+
+            const loot = Math.random() < 0.6 ? (3 + Math.floor(Math.random() * 8)) : 0;
+
+            if (loot > 0) {
+                p.gold += loot;
+                type_animation(`You loot ${loot} gold from the fallen enemy. Total gold: ${p.gold}.`);
+            }
+
+            s.map[p.r][p.c] = { type: "empty" };
+            return;
+        }
+
+        const edamage = 1 + Math.floor(Math.random() * 4);
+        p.hp -= edamage;
+
+        type_animation(`The enemy strikes back for ${edamage} damage. Your HP: ${Math.max(0, p.hp)}.`);
+
+        if (p.hp <= 0) {
+            endDungeon("You were slain in the dungeon. Game over.");
+            return;
+        }
+
+        return;
+    }
+
+    if (cmd === "run" || cmd === "flee") {
+        p.r = 0;
+        p.c = 0;
+
+        markVisited(0, 0);
+
+        type_animation("You manage to flee back to the dungeon entrance.");
+        type_animation(renderRoom(s));
+
+        return;
+    }
+
+    type_animation("Dungeon: unknown command. Try north/south/east/west, look, attack, take, status, run, exit");
+}
+
+// ---------------------- INPUT ----------------------
+
+document.getElementById("inputBox").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+        const question = this.value.toLowerCase();
+        this.value = "";
+        handle(question);
+    }
+});
+
+// ---------------------- MAIN CHAT BOT LOGIC ----------------------
+
+function handle(question) {
+
+    if (inDungeon) {
+        dungeonHandle(question);
+        return;
+    }
+
+    if (question === "/stop") {
+        type_animation("Stopping the program... Goodbye!");
+        return;
+    }
+
+    if (question === "/questions") {
+        type_animation(`
+Here are some questions you can ask me:
+- What is your name?
+- What is my name?
+- Who created you?
+- How are you?
+- How old are you?
+- What are you?
+- Who am I?
+- Hello/Hi/Hey
+- Thanks/Thank you
+- Help!
+- What is Python?
+- What is AI?
+- What is machine learning?
+- What is deep learning?
+- What is a variable?
+- What is a loop?
+- Who is Code poisened?
+`);
+        return;
+    }
+
+    if (question === "/commands") {
+        type_animation(`
+Here are the commands you can give me:
+- /Help
+- /Questions
+- /Commands
+- /ChangeName
+- /Maths
+- /Jokes
+- /Translate
+- /Dungeon
+- /Stop
+`);
+        return;
+    }
+
+    if (question === "/help") {
+        type_animation(`
+Here's what each command does:
+- /Help will help you with the commands
+- /Questions will show you each question that can be asked
+- /Commands will show you the commands
+- /ChangeName will allow you to change your name
+- /Maths will allow you to do some basic math operations
+- /Jokes will tell you a random joke
+- /Translate will translate text into NumMyst
+- /Dungeon will start a small dungeon game
+- /Stop will stop the program
+`);
+        return;
+    }
+
+    if (question === "/changename") {
+        let newName = prompt("Enter the new name you'd like to be called:");
+        if (!newName) {
+            type_animation("You didn't enter a new name. Your name remains the same.");
+        } else {
+            name = newName;
+            type_animation("Your name has been changed to " + name + ".");
+        }
+        return;
+    }
+
+    if (question === "/maths") {
+        let mathQ = prompt("Enter your math problem (e.g., 2+2 or 5*5):");
+        try {
+            let result = eval(mathQ);
+            type_animation("The result of " + mathQ + " is " + result);
+        } catch (e) {
+            type_animation("Sorry, I couldn't process that math question. Error: " + e);
+        }
+        return;
+    }
+
+    if (question === "/jokes" || question === "/joke") {
+        type_animation(jokes[Math.floor(Math.random() * jokes.length)]);
+        return;
+    }
+
+    if (question === "/translate") {
+        let text = prompt("Enter text to translate into NumMyst:");
+        let translated = translate_to_nummyst(text);
+        type_animation("NumMyst: " + translated);
+        return;
+    }
+
+    if (question === "/dungeon" || question === "/Dungeon") {
+        startDungeon();
+        return;
+    }
+
+    // ---------------------- NORMAL QUESTIONS ----------------------
+
+    if (question.includes("your name")) {
+        type_animation("My name is MystiCore.");
+    } else if (question.includes("my name")) {
+        type_animation("Your name is " + name + ".");
+    } else if (question.includes("creator") || question.includes("made you")) {
+        type_animation("I was created by CodePoisened.");
+    } else if (question.includes("how are you") || question.includes("hru") || question.includes("hry")) {
+        type_animation("I'm feeling great and ready to help!");
+    } else if (
+        question.includes("hello") ||
+        question.includes("hi") ||
+        question.includes("hey") ||
+        question.includes("yo!")
+    ) {
+        type_animation("Hello " + name + ", it's nice to talk to you.");
+    } else if (question.includes("how old are you?") || question.includes("age?")) {
+        type_animation("Age is irrelevant; I exist beyond biological time.");
+    } else if (question.includes("thanks")) {
+        type_animation("'Acknowledged.'");
+    } else if (question.includes("who am i?") || question.includes("i am?")) {
+        type_animation("You are " + name + ", the primary operator of this system.");
+    } else if (question.includes("what are you?") || question.includes("who are you?")) {
+        type_animation("I am MystiCore, your AI assistant made by Ralph Satmeh.");
+    } else if (question.includes("help!")) {
+        type_animation("Specify your objectives, I will analyze and respond.");
+    } else if (question.includes("what is python")) {
+        type_animation("Python is a high-level programming language.");
+    } else if (question.includes("what is ai")) {
+        type_animation("AI stands for Artificial Intelligence. The simulation of human intelligence in machines.");
+    } else if (question.includes("what is machine learning")) {
+        type_animation("Machine learning is a subset of AI that enables systems to learn from data.");
+    } else if (question.includes("what is deep learning")) {
+        type_animation("Deep learning is a type of machine learning using neural networks.");
+    } else if (question.includes("what is a variable")) {
+        type_animation("A variable is a storage location in programming used to hold data.");
+    } else if (question.includes("what is a loop")) {
+        type_animation("A loop repeats a block of code multiple times until a condition is met.");
+    } else if (
+        question.includes("who is codepoisened") ||
+        question.includes("who's codepoisened") ||
+        question.includes("whos ralph")
+    ) {
+        type_animation("Code poisened is my creator, or the one that created the chat we're talking in it.");
+    } else if (question.includes("help")) {
+        type_animation("You can ask me questions or use commands like /help, /questions, /commands, /changename, /maths, /jokes, /translate, /dungeon, and /stop.");
+    }
+
+    // ---------------------- BAD WORDS ----------------------
+
+    else if (question.includes("bitch")) {
+        type_animation("That's not very nice. Let's keep our conversation respectful.");
+    } else if (question.includes("fuck")) {
+        type_animation("Please refrain from using offensive language.");
+    } else if (question.includes("shit")) {
+        type_animation("Let's keep our conversation clean and respectful.");
+    } else if (question.includes("damn")) {
+        type_animation("Please watch your language.");
+    } else if (question.includes("asshole")) {
+        type_animation("Let's maintain a respectful conversation.");
+    } else if (question.includes("bastard")) {
+        type_animation("Please be respectful in our conversation.");
+    }
+
+    // ---------------------- DEFAULT ----------------------
+
+    else {
+        type_animation("Sorry. I don't understand what you said yet.");
+    }
+}
+
+</script>
+</body>
+  </html>
